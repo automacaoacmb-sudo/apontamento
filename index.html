@@ -16,12 +16,21 @@
 <main id="entrar" hidden>
   <h1>Apontamento de horas</h1>
   <form id="formEntrar">
-    <label for="codigo">Código do gerente</label>
-    <input id="codigo" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12" placeholder="XXXX-XXXX" required>
+    <label for="codigo">Senha do gerente</label>
+    <input id="codigo" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="30" required>
     <button class="grande">Entrar</button>
   </form>
-  <p class="suave">O código é dado pelo RH. A primeira entrada precisa de internet.</p>
+  <p class="suave">A senha é dada pelo RH. A primeira entrada precisa de internet.</p>
   <button type="button" class="instalar" data-instalar>Instalar no celular</button>
+</main>
+
+<main id="espera" hidden>
+  <h1 id="esperaTitulo">Aguardando o RH liberar este celular</h1>
+  <p>Avise o RH e informe o número deste celular:</p>
+  <p id="numero" class="numero"></p>
+  <p id="esperaAviso" class="suave" role="status"></p>
+  <button type="button" id="verificar" class="grande">Verificar de novo</button>
+  <button type="button" id="outraSenha" class="leve">Usar outra senha</button>
 </main>
 
 <main id="dia" hidden>

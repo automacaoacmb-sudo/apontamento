@@ -1,12 +1,16 @@
 // App do gerente. Tudo é guardado no celular primeiro; o envio acontece quando há internet.
 'use strict';
-const VERSAO = '1.1.0', DIAS_ATRAS = 7;
+const VERSAO = '1.2.0', DIAS_ATRAS = 7;
 const SITUACOES = ['Trabalhou', 'Folga', 'Falta', 'Atestado'], ALMOCOS = [[0, 'Sem almoço'], [60, '1 hora'], [120, '2 horas']];
 const $ = id => document.getElementById(id), esc = s => String(s === undefined || s === null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /* ---------- Guardado no celular ---------- */
 const ler = (k, padrao) => { try { return JSON.parse(localStorage.getItem('gerente_' + k)) || padrao; } catch (e) { return padrao; } };
 const guardar = (k, v) => localStorage.setItem('gerente_' + k, JSON.stringify(v));
+// Quem o RH libera é este celular: o segredo nasce aqui e nunca aparece na tela.
+let aparelho = ler('aparelho', '');
+if (!aparelho) { aparelho = crypto.randomUUID().replace(/-/g, ''); guardar('aparelho', aparelho); }
+const modelo = () => (/Android[^;)]*;\s*([^;)]+)/.exec(navigator.userAgent) || [0, navigator.platform || ''])[1] + '';
 let codigo = ler('codigo', ''), base = ler('base', null);
 // feitos: { 'funcId|data': { envio, situacao, entrada, almoco, saida, obs, feitoEm, estado, motivo } }. Estado: Pronto (só aqui) > Fila (mandou enviar) > Enviado > No RH > Aceito ou Recusado
 let feitos = ler('feitos', {});
@@ -22,9 +26,9 @@ const minutos = h => Number(h.slice(0, 2)) * 60 + Number(h.slice(3)), emHora = m
 /* ---------- Conversa com a planilha ---------- */
 async function pedir(acao, dados) {
   let r;
-  try { r = await (await fetch(SERVIDOR, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ acao, codigo }, dados)), signal: AbortSignal.timeout(60000) })).json(); }
+  try { r = await (await fetch(SERVIDOR, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(Object.assign({ acao, codigo, aparelho, modelo: modelo() }, dados)), signal: AbortSignal.timeout(60000) })).json(); }
   catch (e) { throw Object.assign(new Error('Sem internet.'), { rede: true }); }
-  if (!r.ok) throw Object.assign(new Error(r.erro), { codigo: r.codigo });
+  if (!r.ok) throw Object.assign(new Error(r.erro), { codigo: r.codigo, numero: r.numero });
   return r.dados;
 }
 const naFila = () => Object.keys(feitos).filter(k => feitos[k].estado === 'Fila'), prontos = () => Object.keys(feitos).filter(k => feitos[k].estado === 'Pronto');
@@ -34,13 +38,24 @@ function juntar(envios) {
   const de = somar(hoje(), -DIAS_ATRAS); // o que já foi para o RH some do celular; Object.keys(feitos).forEach(k => { if (k.split('|')[1] < de && !['Pronto', 'Fila'].includes(feitos[k].estado)) delete feitos[k]; });
   gravarFeitos();
 }
-/** O RH trocou ou tirou o código: some a lista de nomes, fica só o que ainda não foi enviado, para seguir com o código novo. */
-function codigoTrocado() {
-  base = null; codigo = ''; guardar('codigo', ''); guardar('base', null);
+/** Tira do celular a lista de nomes. Fica só o que ainda não foi enviado, para seguir quando o acesso voltar. */
+function apagarNomes() {
+  base = null; guardar('base', null); aberta = null; ['lista', 'nome'].forEach(i => { $(i).textContent = ''; }); if ($('janela').open) $('janela').close();
   Object.keys(feitos).forEach(k => { if (!['Pronto', 'Fila'].includes(feitos[k].estado)) delete feitos[k]; }); gravarFeitos();
-  const n = Object.keys(feitos).length; $('codigo').value = ''; if ($('janela').open) $('janela').close(); mostrar('entrar');
-  alert('Seu código não vale mais. Peça outro ao RH.' + (n ? ' Os ' + n + ' lançamento(s) que faltam enviar continuam guardados.' : ''));
 }
+function codigoTrocado() {
+  apagarNomes(); codigo = ''; guardar('codigo', ''); $('codigo').value = ''; mostrar('entrar');
+  const n = Object.keys(feitos).length;
+  alert('Sua senha não vale mais. Peça outra ao RH.' + (n ? ' Os ' + n + ' lançamento(s) que faltam enviar continuam guardados.' : ''));
+}
+/** Senha certa em celular que o RH ainda não liberou, ou que bloqueou. */
+function esperar(e) {
+  if (!codigo) return;
+  if (base) apagarNomes(); guardar('codigo', codigo);
+  $('esperaTitulo').textContent = e.codigo === 'BLOQUEADO' ? 'Celular bloqueado pelo RH' : 'Aguardando o RH liberar este celular';
+  $('numero').textContent = e.numero || ''; $('esperaAviso').textContent = ''; mostrar('espera');
+}
+const doAparelho = e => ['APARELHO', 'BLOQUEADO'].includes(e.codigo);
 let andando = false, aviso = '';
 async function sincronizar() {
   if (!codigo || andando) return; andando = true;
@@ -55,14 +70,15 @@ async function sincronizar() {
     juntar(b.envios); delete b.envios; base = b; guardar('base', base); aviso = '';
   } catch (e) {
     aviso = e.rede ? 'Sem internet: fica guardado no celular' : e.message;
-    if (e.codigo === 'CODIGO') codigoTrocado();
+    if (e.codigo === 'CODIGO') codigoTrocado(); else if (doAparelho(e)) esperar(e); else if (!$('espera').hidden) $('esperaAviso').textContent = e.message;
   } finally { andando = false; }
+  if (base && !$('espera').hidden) { dia = hoje(); mostrar('dia'); }
   if (!$('dia').hidden) desenhar();
 }
 
 /* ---------- Lista do dia ---------- */
 let dia = hoje(), aberta = null;
-function mostrar(tela) { ['entrar', 'dia', 'pessoa'].forEach(t => { $(t).hidden = t !== tela; }); window.scrollTo(0, 0); }
+function mostrar(tela) { ['entrar', 'espera', 'dia', 'pessoa'].forEach(t => { $(t).hidden = t !== tela; }); window.scrollTo(0, 0); }
 const doDia = () => base.pessoas.filter(p => p.dias[dia]).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
 const resumo = f => (f.situacao === 'Trabalhou' && f.entrada ? f.entrada + ' às ' + f.saida + ', ' + (f.almoco ? 'almoço ' + f.almoco / 60 + ' h' : 'sem almoço') : f.situacao);
 const SELOS = { Pronto: ['pronto', 'Falta enviar'], Fila: ['pronto', 'Esperando internet'], Enviado: ['ok', 'Enviado'], 'No RH': ['ok', 'Enviado'], Aceito: ['ok', 'Aceito'], Recusado: ['ruim', 'Recusado'] };
@@ -137,20 +153,22 @@ async function mandar() {
 function sair() {
   const n = prontos().length + naFila().length;
   if (n) return alert('Não dá para sair agora: ' + n + ' lançamento(s) ainda não foram para o RH. Envie primeiro, com internet.');
-  if (!confirm('Sair do app? Para entrar de novo, precisa do código.')) return;
+  if (!confirm('Sair do app? Para entrar de novo, precisa da senha.')) return;
   codigo = ''; base = null; feitos = {}; ['codigo', 'base', 'feitos'].forEach(k => localStorage.removeItem('gerente_' + k)); $('codigo').value = ''; mostrar('entrar');
 }
 
 /* ---------- Botões ---------- */
 $('formEntrar').onsubmit = async ev => {
-  ev.preventDefault(); const b = $('formEntrar').querySelector('button'); codigo = $('codigo').value.trim().toUpperCase(); b.disabled = true; b.textContent = 'Entrando...';
+  ev.preventDefault(); const b = $('formEntrar').querySelector('button'); codigo = $('codigo').value.trim(); b.disabled = true; b.textContent = 'Entrando...';
   try { const r = await pedir('entrar', {}); juntar(r.envios); delete r.envios; base = r; guardar('base', base); guardar('codigo', codigo); dia = hoje(); mostrar('dia'); desenhar(); }
-  catch (e) { codigo = ''; alert(e.message); } finally { b.disabled = false; b.textContent = 'Entrar'; }
+  catch (e) { if (doAparelho(e)) esperar(e); else { codigo = ''; alert(e.message); } } finally { b.disabled = false; b.textContent = 'Entrar'; }
 };
 $('lista').onclick = ev => { const b = ev.target.closest('[data-id]'); if (b) abrir(b.dataset.id); };
 $('antes').onclick = () => irPara(somar(dia, -1)); $('depois').onclick = () => irPara(somar(dia, 1));
 $('data').onchange = () => irPara($('data').value || hoje()); $('data').onclick = () => { try { $('data').showPicker(); } catch (e) { /* navegador antigo abre sozinho */ } };
 $('busca').oninput = desenhar; $('menu').onclick = sair; $('enviar').onclick = conferirEnvio;
+$('verificar').onclick = async () => { $('esperaAviso').textContent = 'Verificando...'; await sincronizar(); if (!$('espera').hidden && $('esperaAviso').textContent === '') $('esperaAviso').textContent = 'Ainda não foi liberado.'; };
+$('outraSenha').onclick = () => { codigo = ''; guardar('codigo', ''); $('codigo').value = ''; mostrar('entrar'); };
 $('voltar').onclick = () => { mostrar('dia'); desenhar(); };
 $('situacoes').onclick = ev => { const b = ev.target.closest('[data-situacao]'); if (b) { E.situacao = b.dataset.situacao; $('erro').textContent = ''; desenharPessoa(); } };
 $('almocos').onclick = ev => { const b = ev.target.closest('[data-almoco]'); if (b) { E.almoco = Number(b.dataset.almoco); $('erro').textContent = ''; desenharPessoa(); } };
@@ -172,6 +190,6 @@ botoesInstalar();
 /* ---------- Início ---------- */
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); // pede ao Android para não limpar o que está guardado
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { /* tenta de novo na próxima abertura */ });
-window.addEventListener('online', sincronizar); setInterval(sincronizar, 120000);
+window.addEventListener('online', sincronizar); setInterval(sincronizar, 120000); setInterval(() => { if (!$('espera').hidden && !document.hidden) sincronizar(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { if (dia > hoje() || dia < somar(hoje(), -DIAS_ATRAS)) dia = hoje(); sincronizar(); } });
-if (codigo && base) { mostrar('dia'); desenhar(); sincronizar(); } else mostrar('entrar');
+if (codigo && base) { mostrar('dia'); desenhar(); sincronizar(); } else if (codigo) { mostrar('espera'); sincronizar(); } else mostrar('entrar');

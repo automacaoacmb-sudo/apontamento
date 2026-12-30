@@ -9,7 +9,7 @@ small, .suave { color: var(--suave); font-size: 14px; } header small { display: 
 label, legend { display: block; font-size: 15px; color: var(--suave); margin: 14px 0 5px; padding: 0; }
 legend { margin: 0; padding-bottom: 5px; }
 input { width: 100%; min-height: 50px; padding: 8px 12px; font: inherit; border: 1px solid var(--borda); border-radius: 10px; background: #fff; color: inherit; }
-#codigo { font-size: 24px; letter-spacing: 3px; text-transform: uppercase; }
+#codigo { font-size: 22px; }
 button { font: inherit; min-height: 48px; border: 1px solid var(--borda); border-radius: 10px; background: #fff; color: inherit; padding: 8px 14px; }
 button:focus-visible, input:focus-visible { outline: 3px solid #7fb59a; outline-offset: 1px; }
 button.grande { width: 100%; min-height: 56px; margin-top: 18px; background: var(--verde); border-color: var(--verde); color: #fff; font-weight: 600; }
@@ -33,3 +33,4 @@ footer button.grande { display: block; max-width: 532px; margin: 0 auto; }
 dialog { border: 0; border-radius: 14px; padding: 18px; width: min(92vw, 420px); color: inherit; } dialog::backdrop { background: rgba(0, 0, 0, .45); }
 dialog .dupla { margin-top: 14px; } dialog .grande { margin: 0; }
 .instalar { width: 100%; margin-top: 18px; border-color: var(--verde); color: var(--verde); }
+.numero { font-size: 38px; font-weight: 700; letter-spacing: 5px; margin: 6px 0; }
